@@ -8,7 +8,7 @@ import { useFetchTransactionHexes } from '@/hooks/get-tx-hex';
 import { useValidateTransaction } from '@/hooks/validate';
 import { setCurrentView, setSentAmount, setUTxids } from '@/store/features/walletSlice';
 import { ContentViewE } from '@/store/models/state-machine.types';
-import { useGetTransactionsQuery, useSendTransactionMutation } from '@/store/services/query';
+import { useGetUnspentTransactionsQuery, useSendTransactionMutation } from '@/store/services/query';
 import { RootState } from '@/store/store';
 import { sliceAddress } from '@/utils/slice-address';
 
@@ -28,7 +28,7 @@ export const Withdraw: FC = () => {
   const privateKey = useSelector((state: RootState) => state.wallet.privateKey);
   const uTxHexs = useSelector((state: RootState) => state.wallet.uTxHexs);
 
-  const { data: utxos } = useGetTransactionsQuery(myAddress);
+  const { data: utxos } = useGetUnspentTransactionsQuery(myAddress);
 
   const uTxids = utxos?.map((utxo) => utxo.txid);
 
@@ -54,24 +54,32 @@ export const Withdraw: FC = () => {
       return;
     }
 
-    if (utxos && isValid && Object.values(uTxHexs).length === utxos.length) {
+    if (!utxos || !isValid) {
+      return;
+    }
+
+    try {
       const { rawTx, sentAmount } = await createTransaction({
         myAddress,
         privateKey,
         recipientAddress,
-        balance,
         sendAmount: parseFloat(sendAmount),
         utxos,
         uTxHexs,
       });
 
-      await sendTransaction({ rawTx });
+      await sendTransaction({ rawTx }).unwrap();
 
       dispatch(setSentAmount(sentAmount));
+      dispatch(setCurrentView(ContentViewE.SuccessWithdraw));
+    } catch (err) {
+      console.error(err);
+      const data = (err as { data?: unknown })?.data;
+      setError(
+        typeof data === 'string' ? data : err instanceof Error ? err.message : 'Sending failed.'
+      );
     }
-    dispatch(setCurrentView(ContentViewE.SuccessWithdraw));
   }, [
-    balance,
     dispatch,
     isValid,
     myAddress,

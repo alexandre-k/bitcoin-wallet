@@ -2,16 +2,15 @@ import ecc from '@bitcoinerlab/secp256k1';
 import * as bitcoin from 'bitcoinjs-lib';
 import ECPairFactory from 'ecpair';
 
-import { Transaction } from '@/store/models/state-machine.types';
+import { UTransactionI } from '@/store/models/state-machine.types';
 import { SATOSHY } from '@/store/services/query';
 
 interface SendTransactionProps {
   myAddress: string;
   recipientAddress: string;
-  balance: number;
   sendAmount: number;
   privateKey: string | null;
-  utxos: Transaction[] | undefined;
+  utxos: UTransactionI[] | undefined;
   uTxHexs: Record<string, string>;
 }
 
@@ -21,7 +20,13 @@ type createTransactionFunction = (
 
 const TESTNET = bitcoin.networks.testnet;
 
-export const FEE_RATE = 400;
+// Fee in sat/vbyte. The wallet's addresses are P2PKH, so a transaction's size is
+// about 10 vbytes + 148 per input + 34 per output.
+export const FEE_RATE = 2;
+const DUST = 546;
+
+const estimateFee = (inputs: number, outputs: number) =>
+  (10 + 148 * inputs + 34 * outputs) * FEE_RATE;
 
 export const createTransaction: createTransactionFunction = async ({
   myAddress,
@@ -37,42 +42,44 @@ export const createTransaction: createTransactionFunction = async ({
 
   const keyPair = ECPairFactory(ecc).fromWIF(privateKey, TESTNET);
   const psbt = new bitcoin.Psbt({ network: TESTNET });
-  debugger;
 
   let totalUtxoValue = 0;
 
-  utxos.forEach((utxo, index) => {
+  // Spend only this address's unspent outputs, each at its own output index (vout).
+  utxos.forEach((utxo) => {
     const rawTxHex = uTxHexs[utxo.txid];
-
-    if (rawTxHex) {
-      psbt.addInput({
-        hash: utxo.txid,
-        index: index,
-        nonWitnessUtxo: Buffer.from(rawTxHex, 'hex'),
-      });
-
-      // collect all sats from vouts
-      totalUtxoValue += utxo.vout
-        .filter((item) => item.scriptpubkey_address === myAddress)
-        .reduce((a, b) => a + b.value, 0);
+    if (!rawTxHex) {
+      throw new Error('Transaction data is still loading, please try again.');
     }
+
+    psbt.addInput({
+      hash: utxo.txid,
+      index: utxo.vout,
+      nonWitnessUtxo: Buffer.from(rawTxHex, 'hex'),
+    });
+    totalUtxoValue += utxo.value;
   });
 
   // avoid situations with 60000.0000000001 sats
-  const amountSats = Math.floor(sendAmount * SATOSHY);
-  const totalNeeded = amountSats + FEE_RATE;
+  const amountSats = Math.round(sendAmount * SATOSHY);
 
-  debugger;
-  if (totalNeeded > totalUtxoValue) {
-    throw new Error('Insufficient funds.');
+  let fee = estimateFee(utxos.length, 2);
+  let changeValue = totalUtxoValue - amountSats - fee;
+
+  // Change too small to be worth an output: leave it to the miner.
+  if (changeValue < DUST) {
+    fee = totalUtxoValue - amountSats;
+    changeValue = 0;
+  }
+
+  if (fee < estimateFee(utxos.length, 1)) {
+    throw new Error('Insufficient funds to cover the amount and the network fee.');
   }
 
   psbt.addOutput({
     address: recipientAddress,
     value: amountSats,
   });
-
-  const changeValue = totalUtxoValue - totalNeeded;
 
   if (changeValue > 0) {
     psbt.addOutput({
@@ -81,15 +88,12 @@ export const createTransaction: createTransactionFunction = async ({
     });
   }
 
-  utxos.forEach((_, index) => {
-    psbt.signInput(index, keyPair);
-  });
-
+  psbt.signAllInputs(keyPair);
   psbt.finalizeAllInputs();
 
   const rawTx = psbt.extractTransaction().toHex();
 
-  const sentAmount = totalNeeded / SATOSHY;
+  const sentAmount = (amountSats + fee) / SATOSHY;
 
   return { rawTx, sentAmount };
 };

@@ -58,6 +58,8 @@ export const api = createApi({
         url: `tx`,
         method: 'POST',
         body: hex,
+        // Esplora answers with the txid, or an error message, as plain text.
+        responseHandler: 'text',
       }),
     }),
   }),
