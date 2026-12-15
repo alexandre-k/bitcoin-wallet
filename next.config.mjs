@@ -1,3 +1,24 @@
+import { execSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+
+// Build stamp shown in the page and published as public/version.json, so the
+// app can tell when a newer deploy is out (see src/components/version).
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+const commit = (() => {
+  if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA.slice(0, 7);
+  try {
+    return execSync('git rev-parse --short HEAD').toString().trim();
+  } catch {
+    return 'dev';
+  }
+})();
+const builtAt = new Date().toISOString();
+const appVersion = `${pkg.version}+${commit}`;
+writeFileSync(
+  new URL('./public/version.json', import.meta.url),
+  JSON.stringify({ version: appVersion, builtAt }) + '\n'
+);
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
@@ -5,6 +26,10 @@ const nextConfig = {
   output: 'export',
   basePath: '/bitcoin-wallet',
   images: { unoptimized: true },
+  env: {
+    NEXT_PUBLIC_APP_VERSION: appVersion,
+    NEXT_PUBLIC_BUILT_AT: builtAt,
+  },
 
   webpack: (config, { isServer }) => {
     // Enable WebAssembly if it's not the server

@@ -1,0 +1,9 @@
+.version {
+  position: fixed;
+  right: 12px;
+  bottom: 8px;
+  font-size: 12px;
+  opacity: 0.5;
+  pointer-events: none;
+  user-select: text;
+}
