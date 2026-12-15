@@ -1,6 +1,10 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Static export for GitHub Pages, served under /bitcoin-wallet
+  output: 'export',
+  basePath: '/bitcoin-wallet',
+  images: { unoptimized: true },
 
   webpack: (config, { isServer }) => {
     // Enable WebAssembly if it's not the server
