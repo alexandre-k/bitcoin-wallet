@@ -24,7 +24,7 @@ export const Welcome: FC = () => {
       const { address, privateKey } = data;
 
       localStorage.setItem(LocalStorageE.walletAddress, address);
-      localStorage.setItem(LocalStorageE.walletAddress, privateKey);
+      localStorage.setItem(LocalStorageE.privateKey, privateKey);
 
       dispatch(setAddress(address));
       dispatch(setPrivatKey(privateKey));
